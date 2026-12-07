@@ -35,6 +35,7 @@ import type {
   ComfyUiParams,
   CostumeItem,
   DoubaoParams,
+  GrokParams,
   ExtraReferenceImage,
   GeminiParams,
   GenerationHistoryItem,
@@ -105,6 +106,7 @@ interface StudioContextValue {
   updateGeminiParams: (patch: Partial<GeminiParams>) => void
   updateQwenParams: (patch: Partial<QwenParams>) => void
   updateDoubaoParams: (patch: Partial<DoubaoParams>) => void
+  updateGrokParams: (patch: Partial<GrokParams>) => void
   updateComfyUiParams: (patch: Partial<ComfyUiParams>) => void
   addHistory: (item: Omit<GenerationHistoryItem, 'id' | 'createdAt'>) => void
   removeHistoryItem: (id: string) => void
@@ -454,6 +456,10 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     setApiConfig((prev) => ({ ...prev, doubaoParams: { ...prev.doubaoParams, ...patch } }))
   }
 
+  const updateGrokParams = (patch: Partial<GrokParams>) => {
+    setApiConfig((prev) => ({ ...prev, grokParams: { ...prev.grokParams, ...patch } }))
+  }
+
   const updateComfyUiParams = (patch: Partial<ComfyUiParams>) => {
     setApiConfig((prev) => ({ ...prev, comfyuiParams: { ...prev.comfyuiParams, ...patch } }))
   }
@@ -656,6 +662,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         updateGeminiParams,
         updateQwenParams,
         updateDoubaoParams,
+        updateGrokParams,
         updateComfyUiParams,
         addHistory,
         removeHistoryItem,

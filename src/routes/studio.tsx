@@ -69,6 +69,7 @@ import type {
   GeminiParams,
   GenerationHistoryItem,
   GptParams,
+  GrokParams,
   ImagePassMode,
   ImageProviderId,
   QwenParams,
@@ -81,7 +82,7 @@ export const Route = createFileRoute('/studio')({
   component: StudioPage,
 })
 
-const PROVIDER_LIST: ImageProviderId[] = ['gemini', 'gpt', 'qwen', 'doubao', 'pixai', 'comfyui']
+const PROVIDER_LIST: ImageProviderId[] = ['gemini', 'gpt', 'qwen', 'doubao', 'grok', 'pixai', 'comfyui']
 
 function StudioPage() {
   const {
@@ -111,6 +112,7 @@ function StudioPage() {
     updateGeminiParams,
     updateQwenParams,
     updateDoubaoParams,
+    updateGrokParams,
     updateComfyUiParams,
     randomizeRecipe,
     randomizeSlot,
@@ -1362,6 +1364,87 @@ function StudioPage() {
                         </SelectContent>
                       </Select>
                     </Field>
+                  </>
+                )}
+
+                {activeProvider === 'grok' && (
+                  <>
+                    <Field label={t('宽高比 (aspect_ratio)')}>
+                      <Select
+                        value={apiConfig.grokParams.aspectRatio}
+                        onValueChange={(v) =>
+                          updateGrokParams({ aspectRatio: v as GrokParams['aspectRatio'] })
+                        }
+                      >
+                        <SelectTrigger className="w-full">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="auto">auto</SelectItem>
+                          <SelectItem value="3:4">3:4</SelectItem>
+                          <SelectItem value="1:1">1:1</SelectItem>
+                          <SelectItem value="4:3">4:3</SelectItem>
+                          <SelectItem value="9:16">9:16</SelectItem>
+                          <SelectItem value="16:9">16:9</SelectItem>
+                          <SelectItem value="2:3">2:3</SelectItem>
+                          <SelectItem value="3:2">3:2</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </Field>
+                    <Field label={t('分辨率 (resolution)')}>
+                      <Select
+                        value={apiConfig.grokParams.resolution}
+                        onValueChange={(v) =>
+                          updateGrokParams({ resolution: v as GrokParams['resolution'] })
+                        }
+                      >
+                        <SelectTrigger className="w-full">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="1k">1k</SelectItem>
+                          <SelectItem value="2k">2k</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </Field>
+                    <Field label={t('质量 (quality)')}>
+                      <Select
+                        value={apiConfig.grokParams.quality}
+                        onValueChange={(v) =>
+                          updateGrokParams({ quality: v as GrokParams['quality'] })
+                        }
+                      >
+                        <SelectTrigger className="w-full">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="auto">auto</SelectItem>
+                          <SelectItem value="low">low</SelectItem>
+                          <SelectItem value="medium">medium</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </Field>
+                    <Field label={t('返回格式 (response_format)')}>
+                      <Select
+                        value={apiConfig.grokParams.responseFormat}
+                        onValueChange={(v) =>
+                          updateGrokParams({
+                            responseFormat: v as GrokParams['responseFormat'],
+                          })
+                        }
+                      >
+                        <SelectTrigger className="w-full">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="b64_json">b64_json</SelectItem>
+                          <SelectItem value="url">url</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </Field>
+                    <p className="text-xs text-muted-foreground">
+                      {t('Grok Imagine 通过 /v1/images/edits 多图编辑，最多 5 张参考图；提示词中的「图N」会自动转为 <IMAGE_N-1>。')}
+                    </p>
                   </>
                 )}
 

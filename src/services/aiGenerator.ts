@@ -87,6 +87,20 @@ export const PROVIDER_META: Record<
       { value: 'custom', label: '自定义模型 ID / Endpoint' },
     ],
   },
+  grok: {
+    id: 'grok',
+    name: 'xAI Grok Imagine',
+    shortName: 'Grok',
+    defaultBaseUrl: 'https://api.x.ai/v1',
+    docUrl: 'https://docs.grok.com/developers/model-capabilities/images/generation',
+    models: [
+      { value: 'grok-imagine-image-2.0', label: 'grok-imagine-image-2.0' },
+      { value: 'grok-imagine-image', label: 'grok-imagine-image' },
+      { value: 'grok-imagine-image-pro', label: 'grok-imagine-image-pro' },
+      { value: 'grok-imagine-image-quality', label: 'grok-imagine-image-quality' },
+      { value: 'custom', label: '自定义模型 ID' },
+    ],
+  },
   pixai: {
     id: 'pixai', name: 'PixAI', shortName: 'PixAI',
     defaultBaseUrl: 'https://api.pixai.art',
@@ -421,9 +435,17 @@ async function smartFetch(
   })
 }
 
+/** 将合成台「图1 / 图2…」指代转为 Grok Imagine 多图编辑所需的 `<IMAGE_0>` 标签 */
+export function adaptPromptForGrok(prompt: string): string {
+  return prompt.replace(/图(\d+)/g, (_, n) => `<IMAGE_${Number(n) - 1}>`)
+}
+
 function extractUniversalImage(json: any): string | null {
-  // 1. OpenAI / Doubao Seedream standard: data[0].b64_json or data[0].url
-  if (json?.data?.[0]?.b64_json) return `data:image/png;base64,${json.data[0].b64_json}`
+  // 1. OpenAI / Doubao / xAI Grok standard: data[0].b64_json or data[0].url
+  if (json?.data?.[0]?.b64_json) {
+    const mime = json.data[0].mime_type || 'image/png'
+    return `data:${mime};base64,${json.data[0].b64_json}`
+  }
   if (json?.data?.[0]?.url) return json.data[0].url
 
   // 2. OpenAI Responses API output[].result
@@ -1839,7 +1861,7 @@ export async function generateCharacterImage(params: {
   // =========================================================================
   // 协议 4: 字节火山方舟 Doubao Seedream (/api/v3/images/generations)
   // =========================================================================
-  else {
+  else if (provider === 'doubao') {
     const db = config.doubaoParams
     let endpoint = baseUrl
     if (!endpoint.endsWith('/images/generations')) {
@@ -1871,6 +1893,48 @@ export async function generateCharacterImage(params: {
       config.useProxy
     )
     json = await res.json()
+  }
+  // =========================================================================
+  // 协议 5: xAI Grok Imagine (/v1/images/edits，最多 5 张参考图)
+  // =========================================================================
+  else if (provider === 'grok') {
+    const gk = config.grokParams
+    if (allImageRefs.length > 5) {
+      throw new Error('[Grok] Imagine 多图编辑最多支持 5 张参考图，请减少附加图或关闭「附带合成拼图」')
+    }
+
+    const v1 = baseUrl.endsWith('/v1') ? baseUrl : `${baseUrl}/v1`
+    const grokPrompt = adaptPromptForGrok(prompt)
+    const imageObjects = allImageRefs.map((url) => ({ type: 'image_url', url }))
+    const payload: Record<string, unknown> = {
+      model,
+      prompt: grokPrompt,
+      response_format: gk.responseFormat,
+      resolution: gk.resolution,
+    }
+    if (gk.aspectRatio !== 'auto') payload.aspect_ratio = gk.aspectRatio
+    if (model.includes('2.0') && gk.quality !== 'auto') payload.quality = gk.quality
+    if (imageObjects.length === 1) {
+      payload.image = imageObjects[0]
+    } else {
+      payload.images = imageObjects
+    }
+
+    res = await smartFetch(
+      `${v1}/images/edits`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify(payload),
+      },
+      config.useProxy
+    )
+    json = await res.json()
+  } else {
+    throw new Error(`未知的图像协议：${provider}`)
   }
 
   if (!res.ok) {
