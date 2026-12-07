@@ -416,24 +416,35 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     setApiConfig((prev) => {
       const next = { ...prev, ...patch }
       if (patch.activeProvider && patch.useProxy === undefined) {
-        next.useProxy = shouldEnableProxyByDefault(patch.activeProvider)
+        const baseUrl =
+          patch.activeProvider === 'grok'
+            ? next.providers.grok.baseUrl
+            : next.providers[patch.activeProvider]?.baseUrl
+        next.useProxy = shouldEnableProxyByDefault(patch.activeProvider, baseUrl)
       }
       return next
     })
   }
 
   const updateProviderConfig = (provider: ImageProviderId, patch: Partial<ProviderEndpointConfig>) => {
-    setApiConfig((prev) => ({
-      ...prev,
-      providers: {
-        ...prev.providers,
-        [provider]: {
-          ...prev.providers[provider],
-          ...patch,
+    setApiConfig((prev) => {
+      const nextProvider = {
+        ...prev.providers[provider],
+        ...patch,
+      }
+      const next: ApiConfig = {
+        ...prev,
+        providers: {
+          ...prev.providers,
+          [provider]: nextProvider,
         },
-      },
-      ...(provider === 'pixai' && patch.model ? { pixaiParams: { ...prev.pixaiParams, mode: 'default' as const } } : {}),
-    }))
+        ...(provider === 'pixai' && patch.model ? { pixaiParams: { ...prev.pixaiParams, mode: 'default' as const } } : {}),
+      }
+      if (provider === 'grok' && patch.baseUrl !== undefined && prev.activeProvider === 'grok') {
+        next.useProxy = shouldEnableProxyByDefault('grok', nextProvider.baseUrl)
+      }
+      return next
+    })
   }
 
   const updatePixAiParams = (patch: Partial<PixAiParams>) => {

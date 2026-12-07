@@ -1369,6 +1369,22 @@ function StudioPage() {
 
                 {activeProvider === 'grok' && (
                   <>
+                    <Field label={t('接口模式')}>
+                      <Select
+                        value={apiConfig.grokParams.endpointMode}
+                        onValueChange={(v) =>
+                          updateGrokParams({ endpointMode: v as GrokParams['endpointMode'] })
+                        }
+                      >
+                        <SelectTrigger className="w-full">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="images_edits">{t('images_edits（多参考图，推荐）')}</SelectItem>
+                          <SelectItem value="images_generations">{t('images_generations（纯文生图）')}</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </Field>
                     <Field label={t('宽高比 (aspect_ratio)')}>
                       <Select
                         value={apiConfig.grokParams.aspectRatio}
@@ -1443,7 +1459,7 @@ function StudioPage() {
                       </Select>
                     </Field>
                     <p className="text-xs text-muted-foreground">
-                      {t('Grok Imagine 通过 /v1/images/edits 多图编辑，最多 5 张参考图；提示词中的「图N」会自动转为 <IMAGE_N-1>。')}
+                      {t('默认经本机 Magpie 网关调用 Grok Imagine（周额度）。多图编辑最多 5 张参考图；「图N」会自动转为 <IMAGE_N-1>。勿改打 api.x.ai，否则按张计费。')}
                     </p>
                   </>
                 )}

@@ -151,6 +151,8 @@ export interface DoubaoParams {
 }
 
 export interface GrokParams {
+  /** Magpie / xAI：有参考图时用 edits；纯文生图用 generations */
+  endpointMode: 'images_edits' | 'images_generations'
   aspectRatio: 'auto' | '1:1' | '3:4' | '4:3' | '9:16' | '16:9' | '2:3' | '3:2'
   resolution: '1k' | '2k'
   quality: 'auto' | 'low' | 'medium'

@@ -87,7 +87,9 @@ function localAssetsAndProxyPlugin(): Plugin {
 // 本地 ComfyUI 同源代理：浏览器请求 /comfy/* → ComfyUI（默认 Desktop 端口 8000）
 // 这样无需修改 ComfyUI 的 --enable-cors-header 白名单。可用环境变量 COMFYUI_URL 指定其他地址。
 const COMFYUI_URL = process.env.COMFYUI_URL || 'http://127.0.0.1:8000'
-const comfyProxy = {
+// 本地 Magpie 网关同源代理：/magpie/* → Magpie（默认 127.0.0.1:3425），走 Grok 周订阅额度
+const MAGPIE_URL = process.env.MAGPIE_URL || 'http://127.0.0.1:3425'
+const localDevProxies = {
   '/comfy': {
     target: COMFYUI_URL,
     changeOrigin: true,
@@ -98,6 +100,11 @@ const comfyProxy = {
       proxy.on('proxyReq', (proxyReq: any) => proxyReq.removeHeader('origin'))
       proxy.on('proxyReqWs', (proxyReq: any) => proxyReq.removeHeader('origin'))
     },
+  },
+  '/magpie': {
+    target: MAGPIE_URL,
+    changeOrigin: true,
+    rewrite: (p: string) => p.replace(/^\/magpie/, '') || '/',
   },
 }
 
@@ -127,9 +134,9 @@ export default defineConfig({
   },
   server: {
     port: 5173,
-    proxy: comfyProxy,
+    proxy: localDevProxies,
   },
   preview: {
-    proxy: comfyProxy,
+    proxy: localDevProxies,
   },
 })

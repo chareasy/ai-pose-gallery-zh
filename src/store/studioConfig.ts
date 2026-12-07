@@ -1,11 +1,25 @@
 import type { ApiConfig, ImageProviderId } from '@/types/gallery'
-import { PROVIDER_META, DEFAULT_COMFY_PRESET, COMFYUI_WORKFLOW_TEMPLATES } from '@/services/aiGenerator'
+import {
+  PROVIDER_META,
+  DEFAULT_COMFY_PRESET,
+  COMFYUI_WORKFLOW_TEMPLATES,
+  isMagpieBaseUrl,
+  isOfficialXaiBaseUrl,
+} from '@/services/aiGenerator'
 import { DEFAULT_PIXAI_PARAMS, PIXAI_MODEL, PIXAI_MODELS } from '@/services/pixai'
 
 const COMFY_CONFIG_VERSION = 3
 
-export const shouldEnableProxyByDefault = (provider?: ImageProviderId) =>
-  provider === 'qwen' || provider === 'doubao' || provider === 'pixai' || provider === 'grok'
+/** Magpie 本机网关不需要 CORS 代理；仅官方 api.x.ai 或远端中转才默认开代理 */
+export const shouldEnableProxyByDefault = (provider?: ImageProviderId, baseUrl?: string) => {
+  if (provider === 'qwen' || provider === 'doubao' || provider === 'pixai') return true
+  if (provider === 'grok') {
+    const url = baseUrl ?? PROVIDER_META.grok.defaultBaseUrl
+    if (isMagpieBaseUrl(url) || url.startsWith('/')) return false
+    return isOfficialXaiBaseUrl(url)
+  }
+  return false
+}
 
 export const DEFAULT_API_CONFIG: ApiConfig = {
   activeProvider: 'gemini',
@@ -81,6 +95,7 @@ export const DEFAULT_API_CONFIG: ApiConfig = {
     responseFormat: 'b64_json',
   },
   grokParams: {
+    endpointMode: 'images_edits',
     aspectRatio: '3:4',
     resolution: '2k',
     quality: 'auto',
@@ -131,11 +146,12 @@ export function mergeStoredConfig(raw: unknown): ApiConfig {
     { ...DEFAULT_API_CONFIG.comfyuiParams, configVersion: 1, ...obj.comfyuiParams }
   )
   const activeProvider = obj.activeProvider ?? DEFAULT_API_CONFIG.activeProvider
-  // v3 起服务端 CORS 代理默认关闭，仅在切换到 Qwen / Doubao 时自动关联开启
+  const grokProvider = { ...DEFAULT_API_CONFIG.providers.grok, ...obj.providers?.grok }
+  // v3 起服务端 CORS 代理默认关闭；Magpie 本机网关保持关闭，避免误打官方按张计费通道
   const useProxy =
     storedVer < 3
-      ? shouldEnableProxyByDefault(activeProvider)
-      : (obj.useProxy ?? shouldEnableProxyByDefault(activeProvider))
+      ? shouldEnableProxyByDefault(activeProvider, activeProvider === 'grok' ? grokProvider.baseUrl : undefined)
+      : (obj.useProxy ?? shouldEnableProxyByDefault(activeProvider, activeProvider === 'grok' ? grokProvider.baseUrl : undefined))
   return {
     ...DEFAULT_API_CONFIG,
     ...obj,
@@ -146,7 +162,7 @@ export function mergeStoredConfig(raw: unknown): ApiConfig {
       gpt: { ...DEFAULT_API_CONFIG.providers.gpt, ...obj.providers?.gpt },
       qwen: { ...DEFAULT_API_CONFIG.providers.qwen, ...obj.providers?.qwen },
       doubao: { ...DEFAULT_API_CONFIG.providers.doubao, ...obj.providers?.doubao },
-      grok: { ...DEFAULT_API_CONFIG.providers.grok, ...obj.providers?.grok },
+      grok: grokProvider,
       pixai: { ...DEFAULT_API_CONFIG.providers.pixai, ...obj.providers?.pixai, model: PIXAI_MODELS.some((entry) => entry.value === obj.providers?.pixai?.model) ? obj.providers!.pixai.model : PIXAI_MODEL, customModel: '' },
       comfyui: comfy.provider,
     },

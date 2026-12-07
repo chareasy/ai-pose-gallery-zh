@@ -91,10 +91,13 @@ export const PROVIDER_META: Record<
     id: 'grok',
     name: 'xAI Grok Imagine',
     shortName: 'Grok',
-    defaultBaseUrl: 'https://api.x.ai/v1',
-    docUrl: 'https://docs.grok.com/developers/model-capabilities/images/generation',
+    // 默认走本机 Magpie 网关（Grok 周订阅额度）；官方按张计费请改填 https://api.x.ai/v1
+    defaultBaseUrl: defaultGrokBaseUrl(),
+    docUrl: 'https://usemagpie.ai/docs/images',
     models: [
-      { value: 'grok-imagine-image-2.0', label: 'grok-imagine-image-2.0' },
+      { value: 'grok/grok-imagine-image', label: 'grok/grok-imagine-image（Magpie 周额度）' },
+      { value: 'grok/grok-imagine-image-quality', label: 'grok/grok-imagine-image-quality（Magpie 周额度）' },
+      { value: 'grok-imagine-image-2.0', label: 'grok-imagine-image-2.0（官方 api.x.ai）' },
       { value: 'grok-imagine-image', label: 'grok-imagine-image' },
       { value: 'grok-imagine-image-pro', label: 'grok-imagine-image-pro' },
       { value: 'grok-imagine-image-quality', label: 'grok-imagine-image-quality' },
@@ -511,6 +514,10 @@ export interface ComfyNodeMappings {
 /** 本地开发 / 本地预览时使用的同源代理前缀（见 vite.config.ts），可绕开 ComfyUI 的 CORS 白名单限制 */
 export const COMFY_DEV_PROXY = '/comfy'
 
+/** Magpie 本机网关同源代理前缀（见 vite.config.ts） */
+export const MAGPIE_DEV_PROXY = '/magpie'
+export const MAGPIE_DEFAULT_ORIGIN = 'http://127.0.0.1:3425'
+
 export function isLocalDevHost(): boolean {
   return (
     typeof window !== 'undefined' &&
@@ -522,6 +529,34 @@ export function isLocalDevHost(): boolean {
 // 注意：PROVIDER_META 在模块初始化时就会调用本函数，这里不能引用后面定义的 const
 export function defaultComfyBaseUrl(): string {
   return isLocalDevHost() ? '/comfy' : 'http://127.0.0.1:8000'
+}
+
+/** 本机 Magpie 网关：开发态走 /magpie 同源代理；直接打开静态页则打 127.0.0.1:3425 */
+export function defaultGrokBaseUrl(): string {
+  return isLocalDevHost() ? `${MAGPIE_DEV_PROXY}/v1` : `${MAGPIE_DEFAULT_ORIGIN}/v1`
+}
+
+/** 是否指向本机 Magpie（含 /magpie 代理与 127.0.0.1:3425） */
+export function isMagpieBaseUrl(baseUrl: string): boolean {
+  const raw = baseUrl.trim()
+  if (!raw) return true
+  if (raw === MAGPIE_DEV_PROXY || raw.startsWith(`${MAGPIE_DEV_PROXY}/`)) return true
+  try {
+    const url = new URL(raw.includes('://') ? raw : `http://${raw}`)
+    const local = url.hostname === '127.0.0.1' || url.hostname === 'localhost' || url.hostname === '[::1]'
+    return local && url.port === '3425'
+  } catch {
+    return /127\.0\.0\.1:3425|localhost:3425/i.test(raw)
+  }
+}
+
+export function isOfficialXaiBaseUrl(baseUrl: string): boolean {
+  try {
+    const url = new URL(baseUrl.includes('://') ? baseUrl : `https://${baseUrl}`)
+    return url.hostname === 'api.x.ai' || url.hostname.endsWith('.x.ai')
+  } catch {
+    return /api\.x\.ai/i.test(baseUrl)
+  }
 }
 
 export function comfyCandidateUrls(current = ''): string[] {
@@ -1895,7 +1930,7 @@ export async function generateCharacterImage(params: {
     json = await res.json()
   }
   // =========================================================================
-  // 协议 5: xAI Grok Imagine (/v1/images/edits，最多 5 张参考图)
+  // 协议 5: Grok Imagine（默认 Magpie 本机网关走周额度；也可直连 api.x.ai 按张计费）
   // =========================================================================
   else if (provider === 'grok') {
     const gk = config.grokParams
@@ -1903,25 +1938,35 @@ export async function generateCharacterImage(params: {
       throw new Error('[Grok] Imagine 多图编辑最多支持 5 张参考图，请减少附加图或关闭「附带合成拼图」')
     }
 
-    const v1 = baseUrl.endsWith('/v1') ? baseUrl : `${baseUrl}/v1`
-    const grokPrompt = adaptPromptForGrok(prompt)
-    const imageObjects = allImageRefs.map((url) => ({ type: 'image_url', url }))
+    const v1 = baseUrl.endsWith('/v1') ? baseUrl : `${baseUrl.replace(/\/+$/, '')}/v1`
+    // 合成台默认 images_edits（多参考图）；纯文生图可切 generations（与 Magpie curl 示例一致）
+    const useEdits = gk.endpointMode === 'images_edits'
+    if (useEdits && allImageRefs.length === 0) {
+      throw new Error('[Grok] 多图编辑模式需要至少 1 张参考图；或将接口模式改为 images_generations')
+    }
+    const grokPrompt = useEdits ? adaptPromptForGrok(prompt) : prompt
     const payload: Record<string, unknown> = {
       model,
       prompt: grokPrompt,
+      n: 1,
       response_format: gk.responseFormat,
-      resolution: gk.resolution,
     }
     if (gk.aspectRatio !== 'auto') payload.aspect_ratio = gk.aspectRatio
-    if (model.includes('2.0') && gk.quality !== 'auto') payload.quality = gk.quality
-    if (imageObjects.length === 1) {
-      payload.image = imageObjects[0]
-    } else {
-      payload.images = imageObjects
+    if (gk.resolution) payload.resolution = gk.resolution
+    if (model.includes('2.0') && gk.quality !== 'auto') {
+      payload.quality = gk.quality
     }
 
+    if (useEdits) {
+      const imageObjects = allImageRefs.map((url) => ({ type: 'image_url', url }))
+      if (imageObjects.length === 1) payload.image = imageObjects[0]
+      else payload.images = imageObjects
+    }
+
+    // Magpie 本机网关不要走 Cloudflare /api/proxy（那会打到公网白名单逻辑）
+    const grokUseProxy = config.useProxy && !isMagpieBaseUrl(baseUrl) && !baseUrl.startsWith('/')
     res = await smartFetch(
-      `${v1}/images/edits`,
+      `${v1}/images/${useEdits ? 'edits' : 'generations'}`,
       {
         method: 'POST',
         headers: {
@@ -1930,7 +1975,7 @@ export async function generateCharacterImage(params: {
         },
         body: JSON.stringify(payload),
       },
-      config.useProxy
+      grokUseProxy
     )
     json = await res.json()
   } else {

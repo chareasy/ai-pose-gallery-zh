@@ -16,7 +16,13 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
-import { detectComfyUi, PROVIDER_META } from '@/services/aiGenerator'
+import {
+  detectComfyUi,
+  defaultGrokBaseUrl,
+  isMagpieBaseUrl,
+  MAGPIE_DEFAULT_ORIGIN,
+  PROVIDER_META,
+} from '@/services/aiGenerator'
 import { useStudio } from '@/store/studioStore'
 import type { ImagePassMode, ImageProviderId } from '@/types/gallery'
 import { ComfyConnectionStatus } from '@/components/studio/ComfyConnectionStatus'
@@ -146,16 +152,69 @@ function SettingsPage() {
           hint={
             pid === 'comfyui'
               ? t('本地运行本站时填 /comfy（同源代理，无需改跨域设置）；直连时 ComfyUI 需加启动参数 --enable-cors-header "{origin}"。Desktop 版默认端口 8000，便携版 8188', { origin: typeof window !== 'undefined' ? window.location.origin : '*' })
-              : undefined
+              : pid === 'grok'
+                ? t('默认走本机 Magpie（/magpie/v1 或 http://127.0.0.1:3425/v1）扣 Grok 周额度；填 https://api.x.ai/v1 会按张计费。')
+                : undefined
           }
         >
-          <Input
-            disabled={pid === 'pixai'}
-            type={pid === 'comfyui' ? 'text' : 'url'}
-            value={pCfg.baseUrl}
-            onChange={(e) => updateProviderConfig(pid, { baseUrl: e.target.value })}
-            placeholder={meta.defaultBaseUrl}
-          />
+          <div className="space-y-2">
+            <Input
+              disabled={pid === 'pixai'}
+              type={pid === 'comfyui' || pid === 'grok' ? 'text' : 'url'}
+              value={pCfg.baseUrl}
+              onChange={(e) => updateProviderConfig(pid, { baseUrl: e.target.value })}
+              placeholder={meta.defaultBaseUrl}
+            />
+            {pid === 'grok' && (
+              <div className="flex flex-wrap gap-1.5">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-7 px-2 text-xs"
+                  onClick={() => {
+                    updateProviderConfig('grok', {
+                      baseUrl: defaultGrokBaseUrl(),
+                      model: 'grok/grok-imagine-image',
+                    })
+                    toast.success(t('已切换为 Magpie 本机网关（周额度）'))
+                  }}
+                >
+                  {t('填入 Magpie')}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-7 px-2 text-xs"
+                  onClick={() => {
+                    updateProviderConfig('grok', {
+                      baseUrl: `${MAGPIE_DEFAULT_ORIGIN}/v1`,
+                      model: 'grok/grok-imagine-image',
+                    })
+                    toast.success(t('已填入 {url}', { url: `${MAGPIE_DEFAULT_ORIGIN}/v1` }))
+                  }}
+                >
+                  127.0.0.1:3425
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-7 px-2 text-xs"
+                  onClick={() => {
+                    updateProviderConfig('grok', {
+                      baseUrl: 'https://api.x.ai/v1',
+                      model: 'grok-imagine-image-2.0',
+                    })
+                    toast.success(t('已切换为官方 api.x.ai（按张计费）'))
+                  }}
+                >
+                  {t('官方 api.x.ai')}
+                </Button>
+              </div>
+            )}
+          </div>
         </Field>
 
         <Field label={pid === 'comfyui' ? t('API Key（可选，本地留空）') : 'API Key'}>
@@ -167,7 +226,9 @@ function SettingsPage() {
               placeholder={
                 pid === 'comfyui'
                   ? t('本地 ComfyUI 无需填写，远程鉴权可填 Token')
-                  : t('输入 API Key（仅保存在本地浏览器）')
+                  : pid === 'grok' && isMagpieBaseUrl(pCfg.baseUrl)
+                    ? t('填写 Magpie 网关密钥（不要填 xAI API Key）')
+                    : t('输入 API Key（仅保存在本地浏览器）')
               }
               className="pr-10"
             />
@@ -219,6 +280,13 @@ function SettingsPage() {
 
       {/* 全局传输设置 */}
       {pid === 'pixai' && <p className="text-sm text-muted-foreground">{t('支持 Tsubaki.3 和 Tsubaki.3 Flash，每次输出一张。人像、服装、姿势各一图，按原始图片上传；默认启用本站代理。Key 随请求发送到本站代理与 PixAI，请仅在可信部署上使用。')}</p>}
+      {pid === 'grok' && (
+        <p className="text-sm text-muted-foreground">
+          {isMagpieBaseUrl(pCfg.baseUrl)
+            ? t('当前为 Magpie 本机网关：请先启动 Magpie，模型用 grok/grok-imagine-image，密钥用 Magpie 网关密钥。出图计入 Grok 周订阅额度，不会按张另收费。局域网其他设备请在本机执行 magpie lan on，并仍打这台 Magpie，不要改打 api.x.ai。')
+            : t('当前指向非 Magpie 地址。若填官方 api.x.ai，将按张计费，不会走周额度。')}
+        </p>
+      )}
       {pid !== 'comfyui' && (
         <Section title={t('全局请求选项')}>
           {pid !== 'pixai' && <Field label={t('参考图传参方式')}>
@@ -238,7 +306,7 @@ function SettingsPage() {
 
           <Field
             label={t('服务端 CORS 代理 (/api/proxy)')}
-            hint={t('默认关闭（浏览器直连）；切换到阿里云百炼 (Qwen)、火山方舟 (Doubao)、xAI Grok 或 PixAI 时会自动开启。仅支持白名单域名（可通过服务端环境变量 PROXY_ALLOWED_ORIGINS 扩展）')}
+            hint={t('默认关闭（浏览器直连）；切换到阿里云百炼 (Qwen)、火山方舟 (Doubao) 或 PixAI 时会自动开启。Magpie 本机网关保持关闭；仅直连官方 api.x.ai 时才会自动开启。仅支持白名单域名（可通过服务端环境变量 PROXY_ALLOWED_ORIGINS 扩展）')}
           >
             <div className="flex h-9 items-center justify-between rounded-xl border bg-background px-3">
               <span className="text-xs text-muted-foreground">
